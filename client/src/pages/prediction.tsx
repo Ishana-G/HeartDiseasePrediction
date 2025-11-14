@@ -14,9 +14,11 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip
 import { Activity, Heart, AlertCircle, CheckCircle2, Info, ArrowRight, TrendingUp } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { Separator } from "@/components/ui/separator";
+import { useToast } from "@/hooks/use-toast";
 
 export default function PredictionPage() {
   const [predictionResult, setPredictionResult] = useState<PredictionResponse | null>(null);
+  const { toast } = useToast();
 
   const form = useForm<HeartDiseasePrediction>({
     resolver: zodResolver(heartDiseasePredictionSchema),
@@ -39,10 +41,41 @@ export default function PredictionPage() {
 
   const mutation = useMutation({
     mutationFn: async (data: HeartDiseasePrediction) => {
-      return await apiRequest<PredictionResponse>("POST", "/api/predict", data);
+      const response = await apiRequest("POST", "/api/predict", data);
+      const result = await response.json();
+      return result as PredictionResponse;
     },
     onSuccess: (data) => {
-      setPredictionResult(data);
+      if (data && data.risk && typeof data.confidence === 'number') {
+        setPredictionResult(data);
+        toast({
+          title: "Prediction Complete",
+          description: `Risk assessment generated with ${data.confidence.toFixed(1)}% confidence.`,
+          duration: 3000,
+        });
+      } else {
+        toast({
+          variant: "destructive",
+          title: "Invalid Response",
+          description: "The server returned an unexpected response format. Please try again.",
+          duration: 5000,
+        });
+      }
+    },
+    onError: (error) => {
+      console.error("Prediction failed:", error);
+      const errorMessage = error instanceof Error ? error.message : "Unknown error occurred";
+      
+      toast({
+        variant: "destructive",
+        title: "Prediction Failed",
+        description: errorMessage.includes("400") 
+          ? "Invalid input data. Please check all fields and ensure values are within valid ranges."
+          : errorMessage.includes("500")
+          ? "Server error during prediction. Please try again in a moment."
+          : "Unable to generate prediction. Please check your connection and try again.",
+        duration: 6000,
+      });
     },
   });
 
@@ -597,7 +630,7 @@ export default function PredictionPage() {
                       )}
                       <div className="text-center">
                         <h2 className={`text-3xl font-bold ${predictionResult.risk === "Low" ? "text-emerald-700 dark:text-emerald-400" : "text-red-700 dark:text-red-400"}`} data-testid="text-risk-level">
-                          {predictionResult.risk.toUpperCase()} RISK
+                          {predictionResult.risk?.toUpperCase() || "UNKNOWN"} RISK
                         </h2>
                         <p className="text-sm text-muted-foreground mt-1">
                           {predictionResult.risk === "Low" 
